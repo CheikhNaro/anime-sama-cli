@@ -200,33 +200,39 @@ class MultiSeasonEpisodeTree(App[list[tuple[Season, Episode]] | None]):
         ("escape", "quit", "Menu précédent"),
     ]
 
-    # Fond sombre type terminal ; ASCII art + indications
+    # Thème sombre inspiré de Solus (Anime Violet)
     CSS = """
     Screen {
-        background: #0c0c0c;
+        background: #14121f;
+        color: #f8f8f2;
     }
     Header {
         display: none;
     }
     #tree-ascii-art {
-        padding: 0 1 0 1;
-        padding-left: 2;
+        padding: 0 2;
         margin-top: 1;
         margin-bottom: 1;
-        background: #0c0c0c;
-        color: #00bfff;
+        background: #14121f;
+        color: #bd93f9;
         height: auto;
     }
     #tree-hints {
-        padding: 0 1 0 1;
-        background: #0c0c0c;
-        color: #a0a0a0;
-        text-style: dim;
+        padding: 1 2;
+        background: #1c1829;
+        color: #a596be;
+        border: round #4b3a64;
         height: auto;
     }
     #episode-tree {
-        background: #0c0c0c;
-        padding: 0 0 0 0;
+        background: #14121f;
+        color: #f8f8f2;
+        padding: 1 2;
+    }
+    #episode-tree > .tree--cursor {
+        background: #282338;
+        color: #ff79c6;
+        text-style: bold;
     }
     """
 

@@ -43,13 +43,13 @@ def check_deps(player: str) -> None:
     if not check_fzf_version():
         terminal.die(
             "fzf >= 0.53.0 est requis (recherche dynamique). "
-            "Installez-le : sudo apt install fzf  ou  https://github.com/junegunn/fzf"
+            "Installez-le (ex: sudo xbps-install -S fzf)."
         )
     cmd = "mpv" if player.upper() == "MPV" else "vlc"
     try:
         subprocess.run([cmd, "--version"], capture_output=True, timeout=5)
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        terminal.die(f"Le lecteur '{cmd}' est requis. Installez-le (ex: sudo apt install {cmd.lower()}).")
+        terminal.die(f"Le lecteur '{cmd}' est requis. Installez-le (ex: sudo xbps-install -S {cmd.lower()}).")
 
 
 
@@ -70,9 +70,11 @@ def _fetch_page_info(page_url: str) -> dict[str, str]:
     if not page_url or not page_url.startswith("http"):
         return result
     try:
+        from anime_sama_api.utils import USER_AGENT
+
         req = urllib.request.Request(
             page_url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; anime-sama-cli)"},
+            headers={"User-Agent": USER_AGENT},
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
             html = resp.read().decode("utf-8", errors="replace")
@@ -180,9 +182,11 @@ def run_preview_cover(mapping_path: str, line: str) -> None:
         if not cached.is_file():
             try:
                 import urllib.request
+                from anime_sama_api.utils import USER_AGENT
+
                 req = urllib.request.Request(
                     image_url,
-                    headers={"User-Agent": "Mozilla/5.0 (compatible; anime-sama-cli)"},
+                    headers={"User-Agent": USER_AGENT},
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     cached.write_bytes(resp.read())
@@ -212,7 +216,7 @@ def run_preview_cover(mapping_path: str, line: str) -> None:
                 pass
 
     buffer.write(b"\n")
-    sep_line = ("\033[90m" + "─" * width + "\033[0m\n").encode("utf-8")
+    sep_line = (f"{constants.MUTED}" + "─" * width + f"{constants.RESET}\n").encode("utf-8")
 
     def sep() -> None:
         buffer.write(sep_line)
@@ -243,7 +247,7 @@ def run_preview_cover(mapping_path: str, line: str) -> None:
         lines = textwrap.wrap(value, width=wrap_w) if value else [""]
         if not lines:
             lines = [""]
-        row = (constants.CYAN + label + "\033[0m " + lines[0] + "\n").encode("utf-8")
+        row = (constants.MAGENTA + label + constants.RESET + " " + lines[0] + "\n").encode("utf-8")
         buffer.write(row)
         for part in lines[1:]:
             buffer.write((" " * (label_len + 1) + part + "\n").encode("utf-8"))
@@ -253,7 +257,7 @@ def run_preview_cover(mapping_path: str, line: str) -> None:
     print_row("Titre : ", title)
     print_row("Genre : ", genre)
     print_row("Type : ", type_val)
-    buffer.write((constants.CYAN + "Synopsis :" + "\033[0m\n\n").encode("utf-8"))
+    buffer.write((constants.MAGENTA + "Synopsis :" + constants.RESET + "\n\n").encode("utf-8"))
     if synopsis:
         synopsis_flat = " ".join(synopsis.split())
         for part in textwrap.wrap(synopsis_flat, width=width):
@@ -278,8 +282,21 @@ def fzf_select(
     if len(items) == 1 and not multi:
         return items[0]
     fzf_input = "\n".join(items)
+    solus_colors = (
+        "fg:#f8f8f2,bg+:#282338,hl:#bd93f9,fg+:#ffffff,hl+:#ff79c6,"
+        "info:#a596be,prompt:#bd93f9,pointer:#ff79c6,marker:#50fa7b,"
+        "spinner:#fbbf24,header:#a596be,border:#4b3a64,label:#bd93f9"
+    )
     cmd = [
-        "fzf", "--reverse", "--cycle", f"--prompt={prompt}", "--height=100%",
+        "fzf",
+        "--reverse",
+        "--cycle",
+        f"--prompt={prompt}",
+        "--pointer=▸",
+        "--border=rounded",
+        "--info=inline-right",
+        "--height=100%",
+        f"--color={solus_colors}",
         "--bind=backward-eof:abort",
     ]
     if multi:
@@ -315,7 +332,7 @@ def fzf_select(
                     json.dump(mapping, tf, ensure_ascii=False)
                     map_path = tf.name
                 script_path = constants.PREVIEW_SCRIPT_PATH or os.path.abspath(sys.argv[0])
-                preview_window = "--preview-window=right:50%:wrap"
+                preview_window = "--preview-window=right:50%:border-rounded:wrap"
                 cmd.extend([
                     "--preview",
                     f"{shlex.quote(sys.executable)} {shlex.quote(script_path)} --preview-cover {shlex.quote(map_path)} {{}}",

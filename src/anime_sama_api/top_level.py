@@ -12,7 +12,7 @@ from scrapling.parser import Selector
 from .catalogue import Catalogue, Category
 from .episode import Episode
 from .langs import Lang, flags
-from .utils import filter_literal, is_Literal
+from .utils import filter_literal, is_Literal, make_async_client
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def _title_to_lang(title: str) -> str | None:
 async def find_site_url(
     client: AsyncClient | None = None, provider_url="https://anime-sama.pw/"
 ) -> str | None:
-    client = client or AsyncClient()
+    client = client or make_async_client()
 
     response = await client.get(provider_url)
 
@@ -118,8 +118,32 @@ class EpisodeRelease:
 
 class AnimeSama:
     def __init__(self, site_url: str, client: AsyncClient | None = None) -> None:
-        self.site_url = site_url
-        self.client = client or AsyncClient()
+        self.site_url = site_url.rstrip("/") + "/"
+        self.client = client or make_async_client()
+
+    async def _get_page(
+        self,
+        url: str,
+        params: dict[str, Any] | None = None,
+        attempts: int = 3,
+    ):
+        """GET avec quelques tentatives pour absorber les lenteurs de Cloudflare."""
+        last_error: Exception | None = None
+        for attempt in range(attempts):
+            try:
+                response = await self.client.get(url, params=params)
+                if response.status_code < 500:
+                    return response
+                last_error = RuntimeError(
+                    f"Le site a répondu avec le code HTTP {response.status_code}."
+                )
+            except Exception as error:  # réseau/DNS/timeout
+                last_error = error
+            if attempt < attempts - 1:
+                await asyncio.sleep(0.4 * (attempt + 1))
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Requête impossible.")
 
     async def _get_homepage_section(self, section_name: str, how_many: int = 1) -> str:
         homepage = await self.client.get(self.site_url)
@@ -262,57 +286,84 @@ class AnimeSama:
             )
 
     async def search(self, query: str) -> list[Catalogue]:
-        response = (
-            await self.client.get(f"{self.site_url}catalogue/?search={query}")
-        ).raise_for_status()
+        try:
+            response = await self._get_page(
+                f"{self.site_url}catalogue/", params={"search": query}
+            )
+        except Exception as error:
+            raise RuntimeError(
+                "Impossible de contacter Anime-Sama. Vérifiez votre connexion internet."
+            ) from error
+
+        if response.is_error:
+            raise RuntimeError(
+                f"Anime-Sama a répondu avec le code HTTP {response.status_code}."
+            )
 
         pages_regex = re.findall(r"page=(\d+)", response.text)
+        last_page = int(max(pages_regex)) if pages_regex else 1
+        last_page = max(1, min(last_page, 200))
 
-        if not pages_regex:
-            last_page = 1
-        else:
-            last_page = int(max(pages_regex))
-
-        responses = [response] + await asyncio.gather(
-            *(
-                self.client.get(f"{self.site_url}catalogue/?search={query}&page={num}")
-                for num in range(2, last_page + 1)
+        responses = [response]
+        if last_page > 1:
+            responses += await asyncio.gather(
+                *(
+                    self._get_page(
+                        f"{self.site_url}catalogue/",
+                        params={"search": query, "page": number},
+                    )
+                    for number in range(2, last_page + 1)
+                ),
+                return_exceptions=True,
             )
-        )
 
-        catalogues = []
-        for response in responses:
-            if response.is_error:
+        catalogues: list[Catalogue] = []
+        for page_response in responses:
+            if isinstance(page_response, Exception):
+                logger.warning("Page de catalogue ignorée : %s", page_response)
+                continue
+            if page_response.is_error:
                 continue
 
-            catalogues += list(self._yield_catalogues_from(response.text))
+            catalogues += list(self._yield_catalogues_from(page_response.text))
 
         return catalogues
 
     async def search_iter(self, query: str) -> AsyncIterator[Catalogue]:
-        response = (
-            await self.client.get(f"{self.site_url}catalogue/?search={query}")
-        ).raise_for_status()
+        try:
+            response = await self._get_page(
+                f"{self.site_url}catalogue/", params={"search": query}
+            )
+        except Exception as error:
+            raise RuntimeError(
+                "Impossible de contacter Anime-Sama. Vérifiez votre connexion internet."
+            ) from error
+
+        if response.is_error:
+            raise RuntimeError(
+                f"Anime-Sama a répondu avec le code HTTP {response.status_code}."
+            )
 
         pages_regex = re.findall(r"page=(\d+)", response.text)
-
-        if not pages_regex:
-            return
-
-        last_page = int(max(pages_regex))
+        last_page = int(max(pages_regex)) if pages_regex else 1
+        last_page = max(1, min(last_page, 200))
 
         for catalogue in self._yield_catalogues_from(response.text):
             yield catalogue
 
         for number in range(2, last_page + 1):
-            response = await self.client.get(
-                f"{self.site_url}catalogue/?search={query}&page={number}"
-            )
-
-            if response.is_error:
+            try:
+                page_response = await self._get_page(
+                    f"{self.site_url}catalogue/",
+                    params={"search": query, "page": number},
+                )
+            except Exception:
                 continue
 
-            for catalogue in self._yield_catalogues_from(response.text):
+            if page_response.is_error:
+                continue
+
+            for catalogue in self._yield_catalogues_from(page_response.text):
                 yield catalogue
 
     async def catalogues_iter(self) -> AsyncIterator[Catalogue]:
@@ -401,9 +452,17 @@ class AnimeSama:
 
     async def planning(self) -> list[PlanningDay]:
         """Récupère le planning de la semaine depuis la page planning du site."""
-        response = await self.client.get(f"{self.site_url}planning/")
+        try:
+            response = await self._get_page(f"{self.site_url}planning/")
+        except Exception as error:
+            raise RuntimeError(
+                "Impossible de charger le planning. Vérifiez votre connexion internet."
+            ) from error
+
         if response.is_error:
-            return []
+            raise RuntimeError(
+                f"Anime-Sama a répondu avec le code HTTP {response.status_code}."
+            )
         return self._parse_planning(response.text)
 
     async def new_episodes(self) -> list[EpisodeRelease]:

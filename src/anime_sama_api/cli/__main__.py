@@ -2,7 +2,6 @@ import asyncio
 import logging
 from urllib.error import URLError
 
-from httpx import AsyncClient
 from rich import get_console
 from rich.logging import RichHandler
 from rich.status import Status
@@ -13,6 +12,7 @@ from anime_sama_api.cli.episode_extra_info import convert_with_extra_info
 from anime_sama_api.cli.episode_tree import run_episode_tree
 from anime_sama_api.cli.utils import safe_input, select_one, select_range
 from anime_sama_api.top_level import AnimeSama, find_site_url
+from anime_sama_api.utils import make_async_client
 
 console = get_console()
 console._highlight = False
@@ -26,7 +26,7 @@ def spinner(text: str) -> Status:
 async def async_main() -> None:
     query = safe_input("Anime name: \033[0;34m", str)
 
-    client = AsyncClient()
+    client = make_async_client()
     url = config.url or await find_site_url(client, config.provider_url)
 
     if url is None:

@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .constants import CYAN, RESET
+from .constants import BOLD, CYAN, DIM, MAGENTA, MUTED, RESET, __version__
 
 
 def clear_screen() -> None:
@@ -15,18 +15,41 @@ def clear_screen() -> None:
     sys.stdout.flush()
 
 
-def print_ascii_art() -> None:
-    """Affiche le bandeau ASCII art au-dessus des menus (avec marge à gauche)."""
+def _active_profile_badge() -> str:
+    """Retourne un badge discret 'PLAYER · LANG' si la config existe."""
     try:
-        from importlib.resources import files
-        content = (files("anime_sama_api") / "assets" / "ascii_art").read_text(encoding="utf-8")
-        margin = "  "
-        # splitlines() sans strip() pour préserver l'indentation de la première ligne
-        for line in content.splitlines():
-            print(CYAN + margin + line + RESET)
-        print()
+        from . import config
+
+        cfg = config.load_config()
+        if cfg:
+            player = (cfg.get("player") or "MPV").strip().upper()
+            lang = (cfg.get("language") or "VOSTFR").strip().upper()
+            return f"{player} · {lang}"
     except Exception:
         pass
+    return "anime-sama.to"
+
+
+def print_ascii_art() -> None:
+    """Affiche une barre d'en-tête épurée inspirée de Solus."""
+    width = 58
+    left_plain = f"✦ ANIME-SAMA  v{__version__}"
+    right_plain = _active_profile_badge()
+    gap = max(2, width - 4 - len(left_plain) - len(right_plain))
+
+    top = f"  {MUTED}╭{'─' * width}╮{RESET}"
+    mid = (
+        f"  {MUTED}│{RESET}  "
+        f"{BOLD}{MAGENTA}✦{RESET} {BOLD}{CYAN}ANIME-SAMA{RESET} {DIM}v{__version__}{RESET}"
+        f"{' ' * gap}"
+        f"{DIM}{right_plain}{RESET}"
+        f"  {MUTED}│{RESET}"
+    )
+    bot = f"  {MUTED}╰{'─' * width}╯{RESET}"
+    print(top)
+    print(mid)
+    print(bot)
+    print()
 
 
 def switch_to_alternate_buffer() -> None:
@@ -57,8 +80,9 @@ def get_downloads_path() -> Path:
 
 
 def read_key() -> str:
-    """Lit une touche : caractère en minuscule, ou 'up', 'down', 'enter'."""
+    """Lit une touche : caractère en minuscule, ou 'up', 'down', 'left', 'right', 'enter', 'backspace', 'esc'."""
     try:
+        import select
         import termios
         import tty
         fd = sys.stdin.fileno()
@@ -67,8 +91,14 @@ def read_key() -> str:
             tty.setraw(fd)
             ch = sys.stdin.read(1)
             if ch == "\x1b":
+                ready, _, _ = select.select([fd], [], [], 0.05)
+                if not ready:
+                    return "esc"
                 n = sys.stdin.read(1)
-                if n == "[" or n == "O":
+                if n in ("[", "O"):
+                    ready2, _, _ = select.select([fd], [], [], 0.05)
+                    if not ready2:
+                        return "esc"
                     code = sys.stdin.read(1)
                     if code == "A":
                         return "up"
@@ -78,6 +108,7 @@ def read_key() -> str:
                         return "right"
                     if code == "D":
                         return "left"
+                return "esc"
             if ch in ("\r", "\n"):
                 return "enter"
             if ch in ("\x7f", "\x08"):

@@ -9,7 +9,12 @@ from httpx import AsyncClient
 
 from .episode import Episode, Languages, Players
 from .langs import FlagId, Lang, LangId, flagid2lang, lang2ids
-from .utils import remove_some_js_comments, split_and_strip, zip_varlen
+from .utils import (
+    make_async_client,
+    remove_some_js_comments,
+    split_and_strip,
+    zip_varlen,
+)
 
 
 @dataclass
@@ -17,6 +22,8 @@ class SeasonLangPage:
     lang_id: LangId
     html: str = ""
     episodes_js: str = ""
+    token: str = ""
+    page_url: str = ""
 
 
 class Season:
@@ -33,32 +40,59 @@ class Season:
         self.name = name or url.split("/")[-2]
         self.serie_name = serie_name or url.split("/")[-3]
 
-        self.client = client or AsyncClient()
+        self.client = client or make_async_client()
+
+    def _base_url(self) -> str:
+        """URL de la saison sans segment de langue (ex. .../saison1/)."""
+        base = self.url.rstrip("/") + "/"
+        return re.sub(
+            r"/(?:va|vcn|vf1?|vf2|vj|vkr|vqc|vostfr)/$", "/", base, flags=re.I
+        )
 
     async def get_all_pages(self) -> list[SeasonLangPage]:
         async def process_page(lang_id: LangId) -> SeasonLangPage:
-            page_url = self.url + lang_id + "/"
-            response = await self.client.get(page_url)
+            page_url = self._base_url() + lang_id + "/"
+            try:
+                response = await self.client.get(page_url)
+                if response.is_error:
+                    return SeasonLangPage(lang_id=lang_id)
 
-            if response.is_error:
+                html = response.text
+
+                # Nouveau format (novembre 2026) : les épisodes et le jeton sont
+                # directement dans la page, plus de fichier episodes.js.
+                if re.search(r"\bvar\s+eps1\s*=", html):
+                    token_match = re.search(
+                        r'epsJeton\s*=\s*"([^"]+)"', html
+                    )
+                    return SeasonLangPage(
+                        lang_id=lang_id,
+                        html=html,
+                        episodes_js=html,
+                        token=token_match.group(1) if token_match else "",
+                        page_url=page_url,
+                    )
+
+                # Ancien format : fichier episodes.js séparé.
+                match_url = re.search(r"episodes\.js\?filever=\d+", html)
+                if not match_url:
+                    return SeasonLangPage(lang_id=lang_id)
+
+                episodes_js = await self.client.get(
+                    page_url + match_url.group(0), headers={"Referer": page_url}
+                )
+                if episodes_js.is_error:
+                    return SeasonLangPage(lang_id=lang_id)
+
+                return SeasonLangPage(
+                    lang_id=lang_id,
+                    html=html,
+                    episodes_js=episodes_js.text,
+                    page_url=page_url,
+                )
+            except Exception:
+                # Une langue indisponible ne doit pas faire échouer toute la saison.
                 return SeasonLangPage(lang_id=lang_id)
-
-            html = response.text
-            match_url = re.search(r"episodes\.js\?filever=\d+", html)
-
-            if not match_url:
-                return SeasonLangPage(lang_id=lang_id)
-
-            episodes_js = await self.client.get(
-                page_url + match_url.group(0), headers={"Referer": page_url}
-            )
-
-            if episodes_js.is_error:
-                return SeasonLangPage(lang_id=lang_id)
-
-            return SeasonLangPage(
-                lang_id=lang_id, html=html, episodes_js=episodes_js.text
-            )
 
         pages = await asyncio.gather(
             *(process_page(lang_id) for lang_id in get_args(LangId))
@@ -105,26 +139,44 @@ class Season:
         players_list = re.findall(
             r"eps(\d+) ?= ?\[([\W\w]+?)\]", remove_some_js_comments(page.episodes_js)
         )
-        players_list = sorted(players_list, key=lambda tuple: tuple[0])
+        players_list = sorted(players_list, key=lambda item: int(item[0]))
+
+        # Ancien format : 'url' — nouveau format (11/2026) : "lien:123".
         players_list_links = (
-            cast(list[str], re.findall(r"'(.+?)'", player))
+            [
+                link
+                for link in re.findall(r"""['"]([^'"]+)['"]""", player)
+                if link.strip()
+            ]
             for _, player in players_list
         )
 
-        return [Players(players) for players in zip_varlen(*players_list_links)]
+        return [
+            Players(players, token=page.token, page_url=page.page_url)
+            for players in zip_varlen(*players_list_links)
+        ]
 
     def _get_episodes_names(
         self, page: SeasonLangPage, number_of_episodes: int, number_of_episodes_max: int
     ) -> list[str]:
-        functions = re.findall(
+        functions_matches = re.findall(
             r"resetListe\(\); *[\n\r]+\t*(.*?)}",
             remove_some_js_comments(page.html),
             re.DOTALL,
-        )[-1]
-        functions_list = split_and_strip(functions, (";", "\n"))[:-1]
+        )
 
         def padding(n: int) -> str:
             return " " * (len(str(number_of_episodes_max)) - len(str(n)))
+
+        if not functions_matches:
+            # Page sans appels creerListe/finirListe : numérotation standard.
+            return [
+                f"Episode {n}{padding(n)}"
+                for n in range(1, number_of_episodes + 1)
+            ]
+
+        functions = functions_matches[-1]
+        functions_list = split_and_strip(functions, (";", "\n"))[:-1]
 
         def episode_name_range(*args) -> list[str]:
             return [f"Episode {n}{padding(n)}" for n in range(*args)]
@@ -210,17 +262,28 @@ class Season:
     async def episodes(self) -> list[Episode]:
         pages = await self.get_all_pages()
 
-        players_list = [self._get_players_from(page) for page in pages]
+        pages_with_players = [
+            (page, self._get_players_from(page)) for page in pages
+        ]
+        pages_with_players = [
+            (page, players)
+            for page, players in pages_with_players
+            if players and any(players)
+        ]
+        if not pages_with_players:
+            return []
 
+        players_list = [players for _, players in pages_with_players]
         number_of_episodes_max = max(
             len(episodes_page) for episodes_page in players_list
         )
 
         episodes_names = [
             self._get_episodes_names(page, len(episodes_page), number_of_episodes_max)
-            for page, episodes_page in zip(pages, players_list)
+            for page, episodes_page in pages_with_players
         ]
 
+        pages = [page for page, _ in pages_with_players]
         episodes: list[tuple[str, Languages]] = reduce(
             self._extend_episodes, zip(pages, episodes_names, players_list), []
         )

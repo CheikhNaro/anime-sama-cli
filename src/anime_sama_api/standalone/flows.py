@@ -7,7 +7,6 @@ import asyncio
 
 from . import constants
 from . import terminal
-from . import config
 from . import history
 from . import fzf_utils
 from . import api_helpers
@@ -19,6 +18,49 @@ from . import download_utils
 from anime_sama_api.cli.episode_tree import run_multi_season_episode_tree_async
 
 
+async def _pick_catalogue(title: str, prompt: str) -> object | None:
+    """Affiche directement la liste des animés (fzf = barre de recherche)."""
+    terminal.clear_screen()
+    terminal.print_ascii_art()
+    print(f"  {constants.BOLD}{constants.CYAN}{title}{constants.RESET}")
+    print(f"  {constants.MUTED}{'─' * 58}{constants.RESET}")
+    print()
+    print(f"  {constants.BLUE}Chargement de la liste des animés...{constants.RESET}")
+    print(
+        f"  {constants.DIM}La première fois, cela peut prendre une quinzaine de secondes.{constants.RESET}"
+    )
+    print()
+
+    try:
+        catalogues = await api_helpers.get_catalogues()
+    except Exception as error:
+        print(constants.RED + f"  Erreur : {error}" + constants.RESET)
+        print()
+        print("  Appuyez sur une touche pour revenir au menu...")
+        terminal.read_key()
+        return None
+
+    if not catalogues:
+        print(constants.YELLOW + "  Aucun animé disponible pour le moment." + constants.RESET)
+        print()
+        print("  Appuyez sur une touche pour revenir au menu...")
+        terminal.read_key()
+        return None
+
+    # On garde les œuvres regardables/téléchargeables (les scans se lisent en ligne).
+    watchable = [
+        catalogue
+        for catalogue in catalogues
+        if "Anime" in (getattr(catalogue, "categories", set()) or set())
+        or "Film" in (getattr(catalogue, "categories", set()) or set())
+    ]
+    return await catalogue_tui.run_catalogue_tui_async(
+        watchable or catalogues,
+        is_search_results=True,
+        prompt=prompt,
+    )
+
+
 async def run_watch_flow(cfg: dict[str, str]) -> bool:
     """Retourne True pour rester dans l'app, False pour quitter."""
     player = cfg.get("player", "mpv").strip()
@@ -26,45 +68,12 @@ async def run_watch_flow(cfg: dict[str, str]) -> bool:
     prefer_languages = [language]
 
     while True:
-        search_action = menus.menu_search(title_override="👀 Regarder")
-        if search_action == "quitter":
-            return False
-        if search_action == "menu":
-            return True
-
-        catalogue = None
-        if search_action == "recherche":
-            q = await catalogue_tui.run_search_prompt_tui_async()
-            if not q:
-                continue
-            print(constants.BLUE + "Recherche..." + constants.RESET)
-            catalogues = await api_helpers.search_catalogues(q)
-            if not catalogues:
-                print(constants.YELLOW + "Aucun résultat." + constants.RESET)
-                input("Appuyez sur Entrée...")
-                continue
-            catalogue = await catalogue_tui.run_catalogue_tui_async(
-                catalogues, is_search_results=True
-            )
-            if not catalogue:
-                continue
-
-        elif search_action == "catalogue":
-            terminal.clear_screen()
-            print(constants.BLUE + "Chargement du catalogue ..." + constants.RESET)
-            catalogues = await api_helpers.get_catalogues("")
-            if not catalogues:
-                print(constants.YELLOW + "Aucun résultat." + constants.RESET)
-                input("Appuyez sur Entrée...")
-                continue
-            catalogue = await catalogue_tui.run_catalogue_tui_async(
-                catalogues, is_search_results=False
-            )
-            if not catalogue:
-                continue
-
+        catalogue = await _pick_catalogue(
+            "Regarder un animé",
+            "Regarder — tapez un titre pour filtrer : ",
+        )
         if not catalogue:
-            continue
+            return True
 
         cats = getattr(catalogue, "categories", set()) or set()
         is_scan_only = "Scans" in cats and "Anime" not in cats and "Film" not in cats
@@ -73,7 +82,19 @@ async def run_watch_flow(cfg: dict[str, str]) -> bool:
             action = menus.alert_scan_read_online_and_return()
             if action == "quit":
                 return False
-            continue
+            return True
+
+        terminal.clear_screen()
+        terminal.print_ascii_art()
+        print(
+            constants.BOLD
+            + constants.CYAN
+            + f"  {getattr(catalogue, 'name', 'Animé')}"
+            + constants.RESET
+        )
+        print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
+        print()
+        print(constants.BLUE + "  Chargement des saisons..." + constants.RESET)
 
         try:
             seasons = await catalogue.seasons()
@@ -105,6 +126,7 @@ async def run_watch_flow(cfg: dict[str, str]) -> bool:
                 continue
 
             try:
+                print(constants.BLUE + "  Chargement des épisodes..." + constants.RESET)
                 episodes = await selected_season.episodes()
             except Exception as e:
                 print(constants.RED + f"Erreur : {e}" + constants.RESET)
@@ -239,6 +261,18 @@ async def run_download_flow_for_catalogue(cfg: dict[str, str], catalogue) -> Non
     language = cfg.get("language", "VOSTFR").strip()
     prefer_languages = [language] if language in ("VF", "VOSTFR") else ["VOSTFR"]
 
+    terminal.clear_screen()
+    terminal.print_ascii_art()
+    print(
+        constants.BOLD
+        + constants.CYAN
+        + f"  {getattr(catalogue, 'name', 'Animé')}"
+        + constants.RESET
+    )
+    print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
+    print()
+    print(constants.BLUE + "  Chargement des saisons et épisodes..." + constants.RESET)
+
     try:
         seasons = await catalogue.seasons()
     except Exception as e:
@@ -308,46 +342,14 @@ async def run_download_flow_for_catalogue(cfg: dict[str, str], catalogue) -> Non
 
 
 async def run_download_flow(cfg: dict[str, str]) -> bool:
-    """Flux télécharger : recherche puis téléchargement."""
+    """Flux télécharger : liste directe puis téléchargement."""
     while True:
-        search_action = menus.menu_search(title_override="📥 Télécharger")
-        if search_action == "quitter":
-            return False
-        if search_action == "menu":
-            return True
-
-        catalogue = None
-        if search_action == "recherche":
-            q = await catalogue_tui.run_search_prompt_tui_async()
-            if not q:
-                continue
-            print(constants.BLUE + "Recherche..." + constants.RESET)
-            catalogues = await api_helpers.search_catalogues(q)
-            if not catalogues:
-                print(constants.YELLOW + "Aucun résultat." + constants.RESET)
-                input("Appuyez sur Entrée...")
-                continue
-            catalogue = await catalogue_tui.run_catalogue_tui_async(
-                catalogues, is_search_results=True
-            )
-            if not catalogue:
-                continue
-        elif search_action == "catalogue":
-            terminal.clear_screen()
-            print(constants.BLUE + "Chargement du catalogue..." + constants.RESET)
-            catalogues = await api_helpers.get_catalogues("")
-            if not catalogues:
-                print(constants.YELLOW + "Aucun résultat." + constants.RESET)
-                input("Appuyez sur Entrée...")
-                continue
-            catalogue = await catalogue_tui.run_catalogue_tui_async(
-                catalogues, is_search_results=False
-            )
-            if not catalogue:
-                continue
-
+        catalogue = await _pick_catalogue(
+            "Télécharger un animé",
+            "Télécharger — tapez un titre pour filtrer : ",
+        )
         if not catalogue:
-            continue
+            return True
 
         cats = getattr(catalogue, "categories", set()) or set()
         is_scan_only = "Scans" in cats and "Anime" not in cats and "Film" not in cats
@@ -356,6 +358,7 @@ async def run_download_flow(cfg: dict[str, str]) -> bool:
             action = menus.alert_scan_read_online_and_return()
             if action == "quit":
                 return False
-            continue
+            return True
 
         await run_download_flow_for_catalogue(cfg, catalogue)
+        return True

@@ -12,94 +12,105 @@ from . import fzf_utils
 from . import history
 
 
-def menu_main() -> Literal["regarder", "télécharger", "planning", "historique_anilist", "historique_local", "recherche_historique", "update_anilist", "quitter"] | None:
-    options = [
-        ("👀 Regarder un animé", "regarder"),
-        ("📥 Télécharger un animé", "télécharger"),
-        ("📅 Planning de la semaine", "planning"),
-        ("📜 Historique AniList", "historique_anilist"),
-        ("📃 Historique local", "historique_local"),
-        ("🔍 Rechercher dans l'historique", "recherche_historique"),
-        ("🔄 Mise à jour AniList", "update_anilist"),
-        ("❌ Quitter", "quitter"),
-    ]
+def _menu_loop(
+    title: str,
+    options: list[tuple[str, str]],
+    shortcuts: dict[str, str],
+    back_action: str | None = None,
+) -> str | None:
+    """Menu clavier épuré inspiré de Solus, partagé par le menu principal et l'historique."""
+    key_to_action = {key: action for action, key in shortcuts.items()}
     index = 0
-    shortcut_map = {
-        "regarder": "R", "télécharger": "T", "planning": "P",
-        "historique_anilist": "H", "historique_local": "L", "recherche_historique": "S",
-        "update_anilist": "U", "quitter": "q",
+    while True:
+        terminal.clear_screen()
+        terminal.print_ascii_art()
+        print(f"  {constants.BOLD}{constants.CYAN}{title}{constants.RESET}")
+        print(f"  {constants.MUTED}{'─' * 58}{constants.RESET}")
+        print()
+        for i, (label, action) in enumerate(options):
+            shortcut = shortcuts.get(action, "")
+            key_badge = (
+                f"{constants.DIM}[{shortcut}]{constants.RESET}"
+                if shortcut
+                else "   "
+            )
+            if i == index:
+                pointer = f"{constants.MAGENTA}▸{constants.RESET}"
+                text = f"{constants.BOLD}{constants.WHITE}{label}{constants.RESET}"
+                print(f"  {pointer} {key_badge}  {text}")
+            else:
+                text = f"{constants.DIM}{label}{constants.RESET}"
+                print(f"    {key_badge}  {text}")
+        print()
+        print(f"  {constants.MUTED}{'─' * 58}{constants.RESET}")
+        hint = "↑↓/jk naviguer · Entrée valider · touche raccourci"
+        if back_action:
+            hint += " · Échap retour"
+        print(f"  {constants.DIM}{hint}{constants.RESET}")
+        print()
+
+        ch = terminal.read_key()
+        if ch == "\x03":
+            raise KeyboardInterrupt
+        if ch == "up" or (ch == "k" and "k" not in key_to_action):
+            index = (index - 1) % len(options)
+        elif ch == "down" or (ch == "j" and "j" not in key_to_action):
+            index = (index + 1) % len(options)
+        elif ch == "enter":
+            return options[index][1]
+        elif ch in ("backspace", "esc", "\x1b") and back_action:
+            return back_action
+        elif ch in key_to_action:
+            return key_to_action[ch]
+
+
+def menu_main() -> Literal["regarder", "télécharger", "planning", "historique", "quitter"] | None:
+    options = [
+        ("Regarder un animé", "regarder"),
+        ("Télécharger un animé", "télécharger"),
+        ("Planning de la semaine", "planning"),
+        ("Historique & AniList", "historique"),
+        ("Quitter", "quitter"),
+    ]
+    shortcuts = {
+        "regarder": "r",
+        "télécharger": "t",
+        "planning": "p",
+        "historique": "h",
+        "quitter": "q",
     }
-    while True:
-        terminal.clear_screen()
-        terminal.print_ascii_art()
-        print(constants.BOLD + constants.CYAN + "  Choisissez une action ⤵" + constants.RESET)
-        print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
-        print()
-        for i, (label, _) in enumerate(options):
-            prefix = "  " + constants.GREEN + "▶ " + constants.RESET if i == index else "    "
-            shortcut = shortcut_map[options[i][1]]
-            print(prefix + constants.GREEN + f"({shortcut})" + constants.RESET + f" {label}")
-        print()
-        ch = terminal.read_key()
-        if ch == "up":
-            index = (index - 1) % len(options)
-        elif ch == "down":
-            index = (index + 1) % len(options)
-        elif ch == "enter":
-            return options[index][1]
-        elif ch == "r":
-            return "regarder"
-        elif ch == "t":
-            return "télécharger"
-        elif ch == "p":
-            return "planning"
-        elif ch == "h":
-            return "historique_anilist"
-        elif ch == "l":
-            return "historique_local"
-        elif ch == "s":
-            return "recherche_historique"
-        elif ch == "u":
-            return "update_anilist"
-        elif ch == "q":
-            return "quitter"
+    return _menu_loop(  # type: ignore[return-value]
+        "Menu principal", options, shortcuts
+    )
 
 
-def menu_search(title_override: str | None = None) -> Literal["recherche", "catalogue", "menu", "quitter"] | None:
+def menu_history() -> Literal[
+    "historique_anilist",
+    "historique_local",
+    "recherche_historique",
+    "update_anilist",
+    "menu",
+    "quitter",
+] | None:
     options = [
-        ("🔍 Rechercher un animé", "recherche"),
-        ("📚 Accéder au catalogue", "catalogue"),
-        ("🔙 Revenir au menu principal", "menu"),
-        ("❌ Quitter", "quitter"),
+        ("Historique AniList", "historique_anilist"),
+        ("Historique local", "historique_local"),
+        ("Rechercher dans l'historique", "recherche_historique"),
+        ("Mettre à jour AniList", "update_anilist"),
+        ("Retour au menu principal", "menu"),
+        ("Quitter", "quitter"),
     ]
-    menu_title = title_override if title_override is not None else "🔍 Recherche"
-    index = 0
-    while True:
-        terminal.clear_screen()
-        terminal.print_ascii_art()
-        print(constants.BOLD + constants.CYAN + "  " + menu_title + constants.RESET)
-        print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
-        print()
-        for i, (label, _) in enumerate(options):
-            prefix = "  " + constants.GREEN + "▶ " + constants.RESET if i == index else "    "
-            shortcut = {"recherche": "S", "catalogue": "C", "menu": "m", "quitter": "q"}[options[i][1]]
-            print(prefix + constants.GREEN + f"({shortcut})" + constants.RESET + f" {label}")
-        print()
-        ch = terminal.read_key()
-        if ch == "up":
-            index = (index - 1) % len(options)
-        elif ch == "down":
-            index = (index + 1) % len(options)
-        elif ch == "enter":
-            return options[index][1]
-        elif ch == "s":
-            return "recherche"
-        elif ch == "c":
-            return "catalogue"
-        elif ch == "m" or ch == "backspace":
-            return "menu"
-        elif ch == "q":
-            return "quitter"
+    shortcuts = {
+        "historique_anilist": "a",
+        "historique_local": "l",
+        "recherche_historique": "s",
+        "update_anilist": "u",
+        "menu": "m",
+        "quitter": "q",
+    }
+    return _menu_loop(  # type: ignore[return-value]
+        "Historique & AniList", options, shortcuts, back_action="menu"
+    )
 
 
 def menu_after_play(
@@ -152,7 +163,7 @@ def menu_after_play(
             return "précédent"
         elif ch == "s" and is_last_ep_of_season and has_next_season:
             return "saison_suivante"
-        elif ch == "m" or ch == "backspace":
+        elif ch in ("m", "backspace", "esc"):
             return "menu"
         elif ch == "q":
             return "quitter"
@@ -168,7 +179,7 @@ def show_history_anilist() -> None:
     print()
     entries = anilist.load_anilist_history()
     if not entries:
-        print(constants.YELLOW + "  Aucun animé dans l'historique AniList. Exécutez 'anime-sama anilist import' pour importer votre historique." + constants.RESET)
+        print(constants.YELLOW + "  Aucun animé dans l'historique AniList. Exécutez 'anime-sama anilist login' pour importer votre historique." + constants.RESET)
     else:
         for e in entries[:50]:
             anime = (e.get("anime") or "").strip()
@@ -345,7 +356,7 @@ def menu_planning_episode_not_available(has_prev: bool) -> Literal["prev", "plan
             return options[index][1]
         if has_prev and ch == "p":
             return "prev"
-        if ch == "backspace":
+        if ch in ("backspace", "esc"):
             return "planning"
         if ch == "q":
             return "quitter"
@@ -378,7 +389,7 @@ def menu_planning_after_play(has_prev: bool) -> Literal["prev", "planning", "men
             return options[index][1]
         if has_prev and ch == "p":
             return "prev"
-        if ch == "backspace":
+        if ch in ("backspace", "esc"):
             return "planning"
         if ch == "q":
             return "quitter"

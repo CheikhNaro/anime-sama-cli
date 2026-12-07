@@ -33,7 +33,7 @@ COMMANDES:
   completions SHELL Génère les complétions shell (bash, zsh, fish). Ex. : source <(anime-sama completions bash)
 
 SANS OPTION:
-  anime-sama        Lance le menu principal (Regarder / Télécharger / Quitter)
+  anime-sama        Lance le menu principal (Regarder / Télécharger / Planning / Historique)
 
 EXEMPLES:
   anime-sama
@@ -89,21 +89,36 @@ async def async_main() -> None:
                 terminal.clear_screen()
                 print(constants.GREEN + "À bientôt !" + constants.RESET)
                 return
-        elif action == "historique_anilist":
-            menus.show_history_anilist()
-        elif action == "historique_local":
-            menus.show_history_local()
-        elif action == "recherche_historique":
-            await menus.show_search_history()
-        elif action == "update_anilist":
-            from . import anilist
-            ok, msg = anilist.push_local_to_anilist()
-            menus.show_update_anilist_result(ok, msg)
         elif action == "planning":
             await planning.show_planning()
         elif action == "télécharger":
             stay = await flows.run_download_flow(cfg)
             if not stay:
+                terminal.switch_from_alternate_buffer()
+                terminal.clear_screen()
+                print(constants.GREEN + "À bientôt !" + constants.RESET)
+                return
+        elif action == "historique":
+            leave = False
+            while True:
+                history_action = menus.menu_history()
+                if history_action in (None, "menu"):
+                    break
+                if history_action == "quitter":
+                    leave = True
+                    break
+                if history_action == "historique_anilist":
+                    menus.show_history_anilist()
+                elif history_action == "historique_local":
+                    menus.show_history_local()
+                elif history_action == "recherche_historique":
+                    await menus.show_search_history()
+                elif history_action == "update_anilist":
+                    from . import anilist
+
+                    ok, msg = anilist.push_local_to_anilist()
+                    menus.show_update_anilist_result(ok, msg)
+            if leave:
                 terminal.switch_from_alternate_buffer()
                 terminal.clear_screen()
                 print(constants.GREEN + "À bientôt !" + constants.RESET)
@@ -142,8 +157,7 @@ def main() -> None:
 
     if "--set-player" in args:
         if not fzf_utils.check_fzf_version():
-            terminal.die("fzf >= 0.53.0 est requis. Installez-le : sudo apt install fzf")
-        cfg = config.load_config() or {}
+            terminal.die("fzf >= 0.53.0 est requis. Installez-le (ex: sudo xbps-install -S fzf).")
         terminal.switch_to_alternate_buffer()
         terminal.clear_screen()
         terminal.print_ascii_art()
@@ -152,7 +166,7 @@ def main() -> None:
         sys.exit(0)
     if "--set-lang" in args:
         if not fzf_utils.check_fzf_version():
-            terminal.die("fzf >= 0.53.0 est requis. Installez-le : sudo apt install fzf")
+            terminal.die("fzf >= 0.53.0 est requis. Installez-le (ex: sudo xbps-install -S fzf).")
         terminal.switch_to_alternate_buffer()
         terminal.clear_screen()
         terminal.print_ascii_art()

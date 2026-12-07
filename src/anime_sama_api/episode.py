@@ -11,9 +11,21 @@ logger = logging.getLogger(__name__)
 
 
 class Players(list[str]):
-    def __init__(self, *args: Sequence[Any], **kwargs: dict[Any, Any]):
+    def __init__(
+        self,
+        *args: Sequence[Any],
+        token: str = "",
+        page_url: str = "",
+        **kwargs: dict[Any, Any],
+    ):
         ret = super().__init__(*args, **kwargs)
-        self.swapPlayers()  # seem to exist on all pages but that could be false, to be sure check script_videos.js
+        self.token = token
+        self.page_url = page_url
+
+        # Le nouveau format met déjà les lecteurs dans le bon ordre. L'ancien
+        # format avait besoin d'inverser les deux premiers lecteurs.
+        if not any(str(player).startswith("lien:") for player in self):
+            self.swapPlayers()
 
         # Autofix old links
         for index, _ in enumerate(self):
@@ -45,7 +57,20 @@ class Players(list[str]):
             except ValueError:
                 return 0
 
-        return sorted([player for player in self if not ban_filter(player)], key=key)
+        from .links import resolve_lien
+
+        resolved = [
+            resolve_lien(
+                player,
+                token=getattr(self, "token", ""),
+                page_url=getattr(self, "page_url", ""),
+            )
+            for player in self
+        ]
+        return sorted(
+            [player for player in resolved if player and not ban_filter(player)],
+            key=key,
+        )
 
 
 class Languages(dict[LangId, Players]):

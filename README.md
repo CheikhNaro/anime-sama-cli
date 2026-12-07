@@ -33,8 +33,8 @@ Elles sont installées automatiquement avec le projet : `httpx`, `platformdirs`,
 
 <details><summary><b>Voir les fonctionnalités</b></summary>
 
-- **Regarder** : parcourir le catalogue, choisir un animé et un épisode, lecture dans MPV ou VLC.
-- **Télécharger** : sélection d’épisodes ou de saisons pour téléchargement (via yt-dlp).
+- **Regarder** : la liste des animés s’affiche directement ; tapez pour filtrer, choisissez la saison et l’épisode, lecture dans MPV ou VLC.
+- **Télécharger** : même liste filtrable, puis sélection d’épisodes ou de saisons pour téléchargement (via yt-dlp).
 - **Planning** : affichage du planning des sorties de la semaine et lecture depuis le planning.
 - **Historique AniList** : connexion à AniList, import des animés « déjà vus » et « à regarder », consultation et mise à jour depuis l’outil.
 - **Historique local** : consultation de l’historique de visionnage local.
@@ -47,6 +47,26 @@ Elles sont installées automatiquement avec le projet : `httpx`, `platformdirs`,
 ## Installation des dépendances système
 
 Installez d’abord les paquets système selon votre distribution, puis installez le projet (voir section suivante).
+
+<details><summary><b>Void Linux</b></summary>
+
+Sur Void Linux, utilisez `xbps-install` :
+
+```bash
+sudo xbps-install -S python3 python3-pipx fzf chafa mpv ffmpeg yt-dlp
+```
+
+Pour utiliser VLC au lieu de MPV :
+```bash
+sudo xbps-install -S vlc
+```
+
+Activez ensuite pipx pour l’utilisateur courant :
+```bash
+pipx ensurepath
+```
+
+</details>
 
 <details><summary><b>Debian / Ubuntu (et dérivés)</b></summary>
 

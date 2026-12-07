@@ -7,7 +7,7 @@ from scrapling.parser import Selector
 
 from .langs import Lang, flags
 from .season import Season
-from .utils import remove_some_js_comments
+from .utils import make_async_client, remove_some_js_comments
 
 # Oversight from anime-sama that we should handle
 # 'Animes' instead of 'Anime' seen in Cyberpunk: Edgerunners and Valkyrie Apocalypse
@@ -39,7 +39,7 @@ class Catalogue:
 
         self.url = url + "/" if url[-1] != "/" else url
         self.site_url = "/".join(url.split("/")[:3]) + "/"
-        self.client = client or AsyncClient()
+        self.client = client or make_async_client()
 
         self.name = name or url.split("/")[-2]
 
@@ -77,8 +77,10 @@ class Catalogue:
         scripts_without_comments = remove_some_js_comments(scripts_text)
 
         # Insensible à la casse pour VOSTFR/Vf (ex. Berserk, pages avec VOSTFR en majuscules)
+        # Le lien contient déjà la langue (ex. "saison1/vostfr") : on la retire pour
+        # que Season.get_all_pages() puisse ajouter la langue demandée.
         seasons = re.findall(
-            r'panneauAnime\("(.+?)", *"(.+?)(?:vostfr|vf)"\);',
+            r'panneauAnime\(\s*"(.+?)"\s*,\s*"(.+?)(?:vostfr|vf)"\s*\)',
             scripts_without_comments,
             re.IGNORECASE,
         )

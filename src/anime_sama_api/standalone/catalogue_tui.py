@@ -56,6 +56,7 @@ async def run_search_prompt_tui_async() -> str | None:
 def run_catalogue_tui(
     catalogues: list[Any],
     is_search_results: bool = False,
+    prompt: str = "🔍 Rechercher un animé (tapez pour filtrer) : ",
 ) -> Any | None:
     """Sélection catalogue via fzf avec preview. Retourne le Catalogue sélectionné ou None."""
     if not catalogues:
@@ -63,13 +64,16 @@ def run_catalogue_tui(
     if len(catalogues) == 1 and not is_search_results:
         return catalogues[0]
 
+    catalogues = sorted(
+        catalogues, key=lambda catalogue: (getattr(catalogue, "name", "") or "").casefold()
+    )
     items = [
         (getattr(c, "name", None) or "").strip() or f"Animé #{i + 1}"
         for i, c in enumerate(catalogues)
     ]
     selected = fzf_utils.fzf_select(
         items,
-        prompt="Choisir un animé : ",
+        prompt=prompt,
         catalogues_for_preview=catalogues,
     )
     if not selected or isinstance(selected, list):
@@ -83,8 +87,11 @@ def run_catalogue_tui(
 async def run_catalogue_tui_async(
     catalogues: list[Any],
     is_search_results: bool = False,
+    prompt: str = "🔍 Rechercher un animé (tapez pour filtrer) : ",
 ) -> Any | None:
     """Version async de run_catalogue_tui."""
     import asyncio
 
-    return await asyncio.to_thread(run_catalogue_tui, catalogues, is_search_results)
+    return await asyncio.to_thread(
+        run_catalogue_tui, catalogues, is_search_results, prompt
+    )

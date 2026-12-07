@@ -3,7 +3,32 @@ from collections.abc import Callable, Generator, Iterable, Sequence
 from itertools import zip_longest
 from typing import Any, TypeVar, cast, get_args
 
+import httpx
+
 T = TypeVar("T")
+
+# Anime-Sama bloque parfois les clients sans User-Agent de navigateur.
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0"
+)
+DEFAULT_TIMEOUT = httpx.Timeout(30.0, connect=20.0, read=30.0)
+
+
+def make_async_client(**kwargs: Any) -> httpx.AsyncClient:
+    """Client HTTP robuste pour toutes les requêtes vers Anime-Sama.
+
+    Le délai par défaut de httpx (5 s) est trop court : le premier appel DNS
+    peut dépasser ce délai et faisait échouer catalogue/recherche/planning.
+    """
+    kwargs.setdefault("timeout", DEFAULT_TIMEOUT)
+    kwargs.setdefault("follow_redirects", True)
+    kwargs.setdefault(
+        "limits", httpx.Limits(max_connections=10, max_keepalive_connections=10)
+    )
+    headers = dict(kwargs.pop("headers", {}) or {})
+    headers.setdefault("User-Agent", USER_AGENT)
+    headers.setdefault("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.8")
+    return httpx.AsyncClient(headers=headers, **kwargs)
 
 
 # By Mike Müller (https://stackoverflow.com/a/38059462)
