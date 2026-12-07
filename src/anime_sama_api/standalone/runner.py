@@ -174,6 +174,27 @@ def main() -> None:
         terminal.switch_from_alternate_buffer()
         sys.exit(0)
 
+    if "--no-tui" not in sys.argv:
+        import os
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        tui_bin = shutil.which("anime-sama-tui")
+        if not tui_bin:
+            local_bin = Path.home() / ".local" / "bin" / "anime-sama-tui"
+            if local_bin.is_file():
+                tui_bin = str(local_bin)
+        if not tui_bin:
+            repo_bin = Path(__file__).resolve().parents[3] / "tui" / "target" / "release" / "anime-sama-tui"
+            if repo_bin.is_file():
+                tui_bin = str(repo_bin)
+        if tui_bin:
+            env = os.environ.copy()
+            env["ANIME_SAMA_PYTHON"] = sys.executable
+            proc = subprocess.run([tui_bin], env=env)
+            sys.exit(proc.returncode)
+
     try:
         asyncio.run(async_main())
     except KeyboardInterrupt:

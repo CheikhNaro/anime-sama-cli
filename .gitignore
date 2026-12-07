@@ -18,3 +18,4 @@ wheels/
 
 # Dépendances locales (workspace uv)
 Scrapling/
+tui/target/
