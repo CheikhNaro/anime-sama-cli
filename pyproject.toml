@@ -7,7 +7,7 @@ packages = ["src/anime_sama_api"]
 
 [project]
 name = "anime-sama-cli"
-version = "2.0.3"
+version = "2.0.5"
 description = "Regarder ou télécharger des animés en VF/VOSTFR depuis le terminal (anime-sama.to)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -59,11 +59,3 @@ dev = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "module"
 pythonpath = ["src"]
-
-[tool.uv.workspace]
-members = [
-    "Scrapling",
-]
-
-[tool.uv.sources]
-scrapling = { workspace = true, editable = true }

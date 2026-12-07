@@ -68,6 +68,7 @@ def notify_if_missing() -> None:
         f"{constants.RED}Dépendances système manquantes :{list_str}{constants.RESET}\n\n"
         "Installez-les selon votre distribution Linux, puis relancez la commande.\n"
         "Exemples :\n"
+        "  • Void Linux    : sudo xbps-install -S fzf chafa ffmpeg mpv yt-dlp\n"
         "  • Debian/Ubuntu : sudo apt install fzf chafa ffmpeg mpv yt-dlp\n"
         "  • Fedora/RHEL   : sudo dnf install fzf chafa ffmpeg mpv yt-dlp\n"
         "  • Arch Linux    : sudo pacman -S fzf chafa ffmpeg mpv yt-dlp\n\n"

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 from datetime import datetime
 from types import SimpleNamespace
@@ -21,10 +20,10 @@ from .planning_tui import run_planning_tui_async
 async def show_planning() -> None:
     terminal.clear_screen()
     terminal.print_ascii_art()
-    print(constants.BOLD + constants.CYAN + "  📅 Planning de la semaine" + constants.RESET)
-    print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
+    print(f"  {constants.BOLD}{constants.CYAN}Planning de la semaine{constants.RESET}")
+    print(f"  {constants.MUTED}{'─' * 58}{constants.RESET}")
     print()
-    print(constants.BLUE + "  Chargement du planning..." + constants.RESET)
+    print(f"  {constants.BLUE}Chargement du planning...{constants.RESET}")
     from anime_sama_api import AnimeSama
     from anime_sama_api.top_level import PlanningDay, PlanningEntry
     from anime_sama_api.season import Season
@@ -43,8 +42,8 @@ async def show_planning() -> None:
     if not days:
         terminal.clear_screen()
         terminal.print_ascii_art()
-        print(constants.BOLD + constants.CYAN + "  📅 Planning de la semaine" + constants.RESET)
-        print(constants.GREEN + "  ─────────────────────────" + constants.RESET)
+        print(f"  {constants.BOLD}{constants.CYAN}Planning de la semaine{constants.RESET}")
+        print(f"  {constants.MUTED}{'─' * 58}{constants.RESET}")
         print()
         print(constants.YELLOW + "  Aucune donnée de planning disponible." + constants.RESET)
         print()
@@ -144,13 +143,17 @@ async def show_planning() -> None:
 
     slug_to_cover: dict[str, str] = {}
     slug_to_catalogue: dict[str, Any] = {}
+    name_to_catalogue: dict[str, Any] = {}
     try:
-        catalogues = await api.all_catalogues()
+        catalogues = await api_helpers.get_catalogues()
         for c in catalogues:
             slug = (c.url or "").rstrip("/").split("/")[-1]
             if slug:
                 slug_to_cover[slug] = getattr(c, "image_url", "") or ""
                 slug_to_catalogue[slug] = c
+            name_key = " ".join((getattr(c, "name", "") or "").casefold().split())
+            if name_key:
+                name_to_catalogue.setdefault(name_key, c)
     except Exception:
         pass
 
@@ -159,15 +162,28 @@ async def show_planning() -> None:
             return None
         return slug_to_catalogue.get(menus.slug_from_planning_url(entry.url))
 
-    # Cache : nom animé -> catalogue (recherche site) pour la preview ; chargement en parallèle
-    unique_titles_list = list({(row[2].title or "").strip() for row in lines_and_entries if row[2] is not None and (row[2].title or "").strip()})
-    title_to_catalogue: dict[str, Any] = {}
-    if unique_titles_list:
-        print(constants.BLUE + "  Chargement des infos..." + constants.RESET)
-        tasks = [api_helpers.get_catalogue_for_planning_entry(title) for title in unique_titles_list]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for title, result in zip(unique_titles_list, results):
-            title_to_catalogue[title] = result if not isinstance(result, Exception) else None
+    def _catalogue_for_title(title: str) -> Any:
+        key = " ".join((title or "").casefold().split())
+        if not key:
+            return None
+        exact = name_to_catalogue.get(key)
+        if exact:
+            return exact
+        for name, catalogue in name_to_catalogue.items():
+            if key in name or name in key:
+                return catalogue
+        return None
+
+    unique_titles_list = list(
+        {
+            (row[2].title or "").strip()
+            for row in lines_and_entries
+            if row[2] is not None and (row[2].title or "").strip()
+        }
+    )
+    title_to_catalogue: dict[str, Any] = {
+        title: _catalogue_for_title(title) for title in unique_titles_list
+    }
 
     # Preview uniquement pour les lignes animé (pas pour les en-têtes de date type "Lundi (02/03)")
     preview_objects = []

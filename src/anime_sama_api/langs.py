@@ -51,7 +51,7 @@ if __name__ == "__main__":
 
     from anime_sama_api.top_level import AnimeSama
 
-    SCRIPT_VIDEO_URL = "https://anime-sama.si/js/contenu/script_videos.js"
+    SCRIPT_VIDEO_URL = "https://anime-sama.to/js/contenu/script_videos.js"
     page = httpx.get(SCRIPT_VIDEO_URL).text
     langs = {}
 
@@ -62,7 +62,7 @@ if __name__ == "__main__":
     pprint(langs)
 
     async def main() -> None:
-        async for catalogue in AnimeSama("https://anime-sama.si/").catalogues_iter():
+        async for catalogue in AnimeSama("https://anime-sama.to/").catalogues_iter():
             if await catalogue.seasons():
                 break
         else:
